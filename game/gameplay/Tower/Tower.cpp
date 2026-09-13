@@ -44,6 +44,16 @@ Monster* Tower::findTarget(const std::vector<Monster*>& monsters) {
 
 
 
+void Tower::upgrade() {//默认初始升级
+    level++;
+    damage *=1.2f;
+    range *= 1.05f;
+    damageOverTime *= 1.2f;
+    burDuration *= 1.1f ;
+    slowFactor *= 0.95f ;
+
+}
+
 void Tower::update(float dt) {
     if (cooldown > 0.f) cooldown -= dt;
 }
@@ -71,14 +81,7 @@ std::unique_ptr<Bullet> Tower::fireBullet(SDL_FPoint dir) {
 }
 
 
-void Tower::upgrade() {
-    level++;
-    damage *= 1.2f;
-    range *= 1.05f;
-    damageOverTime *= 1.2f;
-    burDuration *= 1.1f;
-    slowFactor *=1.1f;
-}
+
 
 
 

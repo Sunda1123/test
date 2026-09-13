@@ -10,6 +10,12 @@ void IceTower::attack() {
     resetCooldown();
 }
 
+void IceTower::upgrade() {
+    //冰塔独特升级机制，不好想啊
+    Tower::upgrade();
+    
+}
+
 // 冰塔发冰弹：把冰塔的减速数值塞进冰弹（override 基类的普通弹）
 std::unique_ptr<Bullet> IceTower::fireBullet(SDL_FPoint dir) {
     return std::make_unique<IceBullet>(pos, dir, damage, slowFactor, slowDuration);

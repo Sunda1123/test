@@ -37,7 +37,11 @@ g++ -std=c++17 ^
  ..\game\gameplay\Monster\PoisonMonster.cpp ^
  -I "..\..\novelEngine\SDL3-3.4.14\x86_64-w64-mingw32\include" -L "..\..\novelEngine\SDL3-3.4.14\x86_64-w64-mingw32\lib" -lSDL3 -lgdi32 -luser32 -o game.exe
 
-if %errorlevel% == 0 (
+set BUILD_ERR=%errorlevel%
+
+if %BUILD_ERR% == 0 (
+    REM copy runtime data next to the exe, so game.exe can find it from anywhere
+    xcopy /E /I /Y "..\game\data" "data" > nul
     echo.
     echo [OK] Build success! Run: game.exe
 ) else (

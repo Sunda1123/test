@@ -6,6 +6,9 @@
 # 构建目录
 build/
 
+# 构建时拷到 exe 旁边的运行数据（build.bat 自动生成，源文件在 game/data/）
+project_root/data/
+
 # SDL 运行库
 *.dll
 

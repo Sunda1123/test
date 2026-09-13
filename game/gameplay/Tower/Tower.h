@@ -34,7 +34,8 @@ public:
     virtual void attack() {}          //攻击动作：攻击塔 override；经济塔不攻击，给默认空壳
     virtual void act(Player& player, float dt);   //每帧行为：攻击塔打怪 / 经济塔产钱（多态行为）
     virtual std::unique_ptr<Bullet> fireBullet(SDL_FPoint dir);
-    void upgrade();            //升级
+    virtual void upgrade();  //升级
+
     bool canFire() const;      //能不能开火，不能整成无限火力卡死我
     void resetCooldown();          //重置攻击冷却
 
@@ -43,6 +44,7 @@ public:
     float getDamage() const { return damage; }         //取攻击伤害，灌灌伤，骗骗花
     float getRange() const { return range; }             //拿射程
     int getLevel() const { return level; }               //获取当前等级
+    int getUpgradeCost() const { return cost * level; }  // 升级要多少钱（基础价×当前等级 → 等级越高越贵）
     float getCooldown() const;                     //看剩余冷却，给UI留着用，哪怕画个攻击冷却条呢
     float getSlowFactor() const { return slowFactor; }         //拿减速比例，给特殊塔用
     float getDamageOverTime() const {return damageOverTime; }    //拿持续伤害，给持续伤害塔

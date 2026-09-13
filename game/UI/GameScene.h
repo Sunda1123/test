@@ -3,6 +3,7 @@
 #include "../gameplay/World/World.h"    // 游戏世界：地图+玩家+玩法调度（gameplay 层）
 #include "../../engine/UI/Button.h"     // Button 通用控件，住 engine 层
 #include "../gameplay/Command/Command.h"   // 撤销栈元素：命令基类（放塔具体命令 .cpp 里再 include）
+#include "../gameplay/Tower/Tower.h" //调用塔，用来塔升级等一系列操作
 #include <memory>   // unique_ptr（撤销栈装命令）
 #include <vector>
 
@@ -12,8 +13,10 @@
 class GameScene : public Scene {
 private:
     World         world;      // 游戏世界：地图+玩家+每帧玩法调度
+
     bool          placingTower  = false;   //放置模式标志
-    bool          showTowerMenu = false;   //塔选择菜单展开没（点"选择放塔"开关）
+    bool          showTowerMenu = false;   //塔选择菜单是否展开
+
     Button        placeArrowTowerBtn;   // 放箭塔按钮
     Button        placeCannonTowerBtn;  // 炮塔
     Button        placeMagicTowerBtn;  //法塔
@@ -23,12 +26,15 @@ private:
     Button        surchPlaceTowerBtn;   //检索放塔按钮
     Button        spawnMonsterBtn;  // 放怪按钮
     Button        undoBtn;       // 撤销按钮（撤回上一步放塔）
+    Button        upgradeBtn;    //升级按钮，点塔出来升级，后边再整分支升级，前人的游戏设计思路还是太权威了
+    Tower*        selectedTower = nullptr;
+    
     std::vector<std::unique_ptr<Command>> history;   // 操作历史（撤销栈）：每次放塔压一条命令
     void undo();   // 撤回上一步：退钱+删塔+清格（让撤销栈顶命令还账，弹掉它）
 
+    
 public:
     GameScene();   // 构造：准备自己这一屏（载地图、摆按钮）—— 窗口归引擎管
-
     void processEvents(const SDL_Event& e) override;   // 处理"一个"事件（引擎 poll 好喂进来）
     void update(float dt) override;                    // 转发玩法给 world
     void render(SDL_Renderer* renderer) override;      // 画塔/怪/子弹/按钮/血条
