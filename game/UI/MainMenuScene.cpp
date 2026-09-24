@@ -40,7 +40,7 @@ void MainMenuScene::exit() {
 
 }
 
-// TODO: 点按钮后的事件，开始游戏，队伍配置，设置
+// 点按钮后的事件，开始游戏，队伍配置，设置
 void MainMenuScene::processEvents(const SDL_Event& e) {
 
     // 选择游戏模式按钮
@@ -64,12 +64,12 @@ void MainMenuScene::processEvents(const SDL_Event& e) {
 
 
     if (TeamSetupButton.HandleEvent(e)) {
-        requestSceneChange(SceneType::TeamSetup);      // 还没做：引擎拿到空场景会忽略
+        requestSceneChange(SceneType::TeamSetup);      // TODO:还没做：引擎拿到空场景会忽略
     }
 
 
     if (SettingsButton.HandleEvent(e)) {
-        requestSceneChange(SceneType::Settings);       // 同上
+        requestSceneChange(SceneType::Settings);       // TODO:同上
     }
 }
 
@@ -81,7 +81,7 @@ void MainMenuScene::update(float dt) {
 
 
 
-// TODO: 画标题 + 按钮
+//画标题 + 按钮
 void MainMenuScene::render(SDL_Renderer* renderer) {
     //背景布置和屏幕清空
     //⚠️ SDL_SetRenderDrawColor 第一个参数是 renderer，别漏（漏了编不过）
@@ -104,7 +104,7 @@ void MainMenuScene::render(SDL_Renderer* renderer) {
     SDL_RenderPresent(renderer);
 }
 
-// ===== 报名（自注册）=====
+// =============================================== 报名（自注册）====================================================
 // 这一行就是"加新场景"的全部成本：场景自己报名，别人一个字都不用改
 static bool regMainMenuScene = [] {
     SceneRegistry::reg(SceneType::MainMenu, [](SceneType) {

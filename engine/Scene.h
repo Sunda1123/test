@@ -34,26 +34,26 @@ public:
 
     virtual ~Scene() = default;
 
-    // TODO: 进入这个场景时做什么
+    // 进入这个场景时做什么
     virtual void enter() {}
 
-    // TODO: 离开这个场景时做什么
+    //  离开这个场景时做什么
     virtual void exit() {}
 
-    // TODO: 处理一次输入事件
+    //  处理一次输入事件
     virtual void processEvents(const SDL_Event& e) {}
 
-    // TODO: 每帧逻辑更新
+    //  每帧逻辑更新
     virtual void update(float dt) {}
 
-    // TODO: 每帧绘制（用传进来的 renderer 画）
+    //  每帧绘制（用传进来的 renderer 画）
     virtual void render(SDL_Renderer* renderer) = 0;
 
-    // TODO: 成员 —— 记住"引擎在哪"（场景不拥有引擎，只是拿着用）
+    //  成员 —— 记住"引擎在哪"（场景不拥有引擎，只是拿着用）
     GameApp* app_ = nullptr;
-    // TODO: 提供接线入口，让引擎在场景上场时把自己接进来
+    //  提供接线入口，让引擎在场景上场时把自己接进来
     void setApp(GameApp* a) {app_ = a ;}
-    // TODO: 请求切换场景 —— 只是"申请"：把话转给引擎，自己不换（也不能换）
+    //  请求切换场景 —— 只是"申请"：把话转给引擎，自己不换（也不能换）
     void requestSceneChange(SceneType newScene);
 
 };
