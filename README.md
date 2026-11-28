@@ -269,6 +269,14 @@ static bool arrowRegistered = [] {
 
 ---
 
+## 📚 文档
+
+- [设计笔记 DESIGN](docs/DESIGN.md)：主循环、事件流、所有权、工厂与文字缓存
+- [学习路线 LEARN](docs/LEARN.md)：读码顺序、关键概念、调试案例、5 个递进练习
+- [答辩提纲 DEFENSE](docs/DEFENSE.md)：15 分钟结构、6 个技术点、常见问题与演示脚本
+
+---
+
 ## 🙏 关于原项目
 
 原项目最珍贵的是那些**注释里的思考过程**：为什么用 `std::function` 做工厂、为什么 `Scene` 只存 `GameApp*`、为什么 `cmd` 里注释必须写英文……
