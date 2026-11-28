@@ -274,6 +274,7 @@ static bool arrowRegistered = [] {
 - [设计笔记 DESIGN](docs/DESIGN.md)：主循环、事件流、所有权、工厂与文字缓存
 - [学习路线 LEARN](docs/LEARN.md)：读码顺序、关键概念、调试案例、5 个递进练习
 - [答辩提纲 DEFENSE](docs/DEFENSE.md)：15 分钟结构、6 个技术点、常见问题与演示脚本
+- [一年半路线图 ROADMAP](docs/ROADMAP-18M.md)：从单机到 2v2 联机的阶段规划、实验与 fallback
 
 ---
 
