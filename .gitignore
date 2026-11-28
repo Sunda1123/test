@@ -6,13 +6,20 @@
 # 构建目录
 build/
 
-# 构建时拷到 exe 旁边的运行数据（build.bat 自动生成，源文件在 game/data/）
+# 构建时拷到 exe 旁边的运行数据（源文件在 game/data/）
 project_root/data/
+project_root/libwinpthread-1.dll
 
-# SDL 运行库
+# 运行日志
+*_log.txt
+test_log.txt
+build_log.txt
+
+# SDL 运行库（但 third_party 里随仓库分发的 SDL3.dll 要保留）
 *.dll
+!third_party/SDL3/bin/SDL3.dll
 
-# SDL3 SDK（如复制到项目里也忽略）
+# 旧版 SDL 解压目录（如复制到项目里也忽略）
 SDL3-3.4.14/
 
 # 存档文件

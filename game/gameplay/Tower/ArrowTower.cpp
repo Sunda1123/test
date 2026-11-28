@@ -1,15 +1,14 @@
 #include "ArrowTower.h"
-#include "TowerFactory.h"   // 报名要用它（.cpp 里 include，不污染头文件）
+#include "TowerFactory.h"
 
+// 箭塔：便宜、攻速快、单体。前期主力，后期靠数量补伤害
 ArrowTower::ArrowTower(float x, float y) : Tower(TowerType::Arrow, x, y) {
-    damage = 10.f; range = 120.f; fireRate = 0.8f; cost = 80;
-}
-void ArrowTower::attack() {
-    // 发射已统一在基类 Tower::act（索敌→算方向→塞子弹）；各塔特殊子弹以后再分
-    resetCooldown();
+    damage = 18.f;
+    range = 135.f;
+    fireRate = 0.45f;
+    cost = 60;
 }
 
-// 报名段：程序启动时自动执行，替 ArrowTower 报名
 static bool arrowRegistered = [] {
     TowerFactory::registerTower(TowerType::Arrow,
         [](float x, float y) { return std::make_unique<ArrowTower>(x, y); });

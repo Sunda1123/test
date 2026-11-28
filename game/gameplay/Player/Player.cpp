@@ -1,60 +1,104 @@
 #include "Player.h"
-#include "../Tower/TowerFactory.h"   // 造塔走名册工厂，Player 不用再认识具体塔
-#include "../Monster/OrdinaryMonster.h"
-#include "../Monster/Monster.h"
-#include "../Map/Map.h"
-#include <vector>
-#include <SDL3/SDL.h>
+#include "../Monster/MonsterFactory.h"
+#include "../Tower/TowerFactory.h"
+#include "../GameConfig.h"
+
+#include <algorithm>
+#include <cmath>
 
 Player::Player() { initStats(); }
 
-
 void Player::initStats() {
-    initialGold = 1000;     // 记录初始金币（以后算得分/回放用）
-    gold = 1000;            // ★ 当前金币 = 初始资金，就在这设
-    maxBaseHealth = 100;
-    baseHealth = 100;
+    initialGold = cfg::START_GOLD;
+    gold = cfg::START_GOLD;
+    maxBaseHealth = cfg::START_BASE_HP;
+    baseHealth = cfg::START_BASE_HP;
 }
 
-
-                                    //🐬这点得把那点塔和怪的数据写表带过来
-Player::~Player() {
-    // 塔不用管了：towers 是 unique_ptr，自己会 delete（RAII）
-    for (Monster* m : monsters) delete m;   // 怪还是裸指针，得手动清
-}
-
-
-// 放塔：钱归这里管（B 方案）。成功返回扣了多少钱（命令撤销要退它），失败返回 0
 int Player::placeTower(float x, float y) {
-    // 造塔走名册：让 Factory 按当前选中类型造（switch 六连已送进各塔的报名段）
+    if ((int)towers.size() >= cfg::MAX_TOWERS) return 0;
+
     auto t = TowerFactory::create(towerType, x, y);
-    if (!t) return 0;   // 名册没这座塔（没报名/类型无效）→ 失败
+    if (!t) return 0;
 
-    int cost = t->getCost();   // 价格跟着塔走（单一数据源）
-    if (gold < cost) return 0; // 钱不够
+    int cost = t->getCost();
+    if (gold < cost) return 0;
+
     gold -= cost;
-
     towers.push_back(std::move(t));
-    return cost;   // ★ 告诉调用方花了多少（Command 靠它 undo 退钱）
+    ++towersBuilt_;
+    return cost;
+}
+
+int Player::getTowerCost() const {
+    return TowerFactory::costOf(towerType);
 }
 
 void Player::addGold(int amount) {
+    if (amount > 0) goldEarned_ += amount;
     gold += amount;
+    if (gold < 0) gold = 0;
 }
 
-// 加钱：钱是 Player 的私有财产，加钱走 public 入口
-
-bool Player::spawnMonster(float x, float y) {
-    int cost = 50;   // 先写死50
-    if (gold < cost) return false;
-
-    gold -= cost;
-    monsters.push_back(new OrdinaryMonster(x, y));
-    return true;
+void Player::addGoldRaw(int amount) {
+    gold += amount;
+    if (gold < 0) gold = 0;
 }
 
-// 基地挨打：血是 Player 的私有财产，只有这个 public 方法能改（封装！）
+Monster* Player::spawnMonster(MonsterType type, float x, float y,
+                              float hpMul, float speedMul) {
+    if ((int)monsters.size() >= cfg::MAX_MONSTERS) return nullptr;
+    auto m = MonsterFactory::create(type, x, y);
+    if (!m) return nullptr;
+    if (hpMul != 1.f || speedMul != 1.f) m->scaleStats(hpMul, speedMul);
+    Monster* raw = m.get();
+    monsters.push_back(std::move(m));
+    return raw;
+}
+
+void Player::addMonster(std::unique_ptr<Monster> monster) {
+    if (!monster) return;
+    if ((int)monsters.size() >= cfg::MAX_MONSTERS) return;
+    monsters.push_back(std::move(monster));
+}
+
+std::unique_ptr<Tower> Player::removeTower(int index) {
+    if (index < 0 || index >= (int)towers.size()) return nullptr;
+    auto t = std::move(towers[index]);
+    towers.erase(towers.begin() + index);
+    return t;
+}
+
 void Player::takeBaseDamage(int dmg) {
+    if (dmg <= 0) return;
     baseHealth -= dmg;
-    if (baseHealth < 0) baseHealth = 0;   // 血不下穿 0
+    if (baseHealth < 0) baseHealth = 0;
+}
+
+void Player::applyBasePoison(float dps, float duration) {
+    poisonDps_ = std::max(poisonDps_, dps);
+    poisonTimer_ = std::max(poisonTimer_, duration);
+}
+
+void Player::update(float dt) {
+    if (poisonTimer_ <= 0.f) {
+        poisonDps_ = 0.f;
+        poisonCarry_ = 0.f;
+        return;
+    }
+
+    poisonTimer_ -= dt;
+    poisonCarry_ += poisonDps_ * dt;
+
+    int whole = (int)poisonCarry_;
+    if (whole > 0) {
+        poisonCarry_ -= (float)whole;
+        takeBaseDamage(whole);
+    }
+
+    if (poisonTimer_ <= 0.f) {
+        poisonTimer_ = 0.f;
+        poisonDps_ = 0.f;
+        poisonCarry_ = 0.f;
+    }
 }

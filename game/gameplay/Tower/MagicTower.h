@@ -1,8 +1,8 @@
 #pragma once
 #include "Tower.h"
 
-class MagicTower : public Tower {//法
+class MagicTower : public Tower {
 public:
     MagicTower(float x, float y);
-    void attack() override;
+    std::unique_ptr<Bullet> fireBullet(SDL_FPoint dir) override;
 };

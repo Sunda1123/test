@@ -1,10 +1,9 @@
 #pragma once
 #include "Tower.h"
 
-class IceTower : public Tower {//冰
+class IceTower : public Tower {
 public:
     IceTower(float x, float y);
-    void attack() override;
-    void upgrade() override;
-    std::unique_ptr<Bullet> fireBullet(SDL_FPoint dir) override;   // 冰塔发冰弹（override 基类）
+    std::unique_ptr<Bullet> fireBullet(SDL_FPoint dir) override;
+    void upgrade() override;   // 冰塔升级额外延长冰冻时间（招牌效果）
 };

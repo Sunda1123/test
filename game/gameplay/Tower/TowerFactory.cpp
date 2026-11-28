@@ -1,19 +1,41 @@
-#include "TowerFactory.h"//这种东西怎么越学越多                 
+#include "TowerFactory.h"
 
-// 名册本体：函数内 static（懒汉）——第一次用到才建，不怕"报名顺序"问题
+#include <unordered_map>
+
 std::unordered_map<TowerType, TowerCreator>& TowerFactory::table() {
     static std::unordered_map<TowerType, TowerCreator> t;
     return t;
 }
 
-// 报名：往名册登记 "这个类型 → 这个造法"
 void TowerFactory::registerTower(TowerType type, TowerCreator fn) {
     table()[type] = fn;
 }
 
-// 点名：按类型查名册，查到就造；查不到返回空（Player 自己兜底）
 std::unique_ptr<Tower> TowerFactory::create(TowerType type, float x, float y) {
     auto it = table().find(type);
     if (it == table().end()) return nullptr;
-    return it->second(x, y);   // 叫名册里那座塔"造一个"
+    return it->second(x, y);
+}
+
+int TowerFactory::costOf(TowerType type) {
+    // 价格是塔自己的事（各塔构造函数里写的），这里造一个临时塔问一次就缓存
+    static std::unordered_map<TowerType, int> cache;
+    auto hit = cache.find(type);
+    if (hit != cache.end()) return hit->second;
+
+    auto t = create(type, 0.f, 0.f);
+    int cost = t ? t->getCost() : 0;
+    cache[type] = cost;
+    return cost;
+}
+
+float TowerFactory::rangeOf(TowerType type) {
+    static std::unordered_map<TowerType, float> cache;
+    auto hit = cache.find(type);
+    if (hit != cache.end()) return hit->second;
+
+    auto t = create(type, 0.f, 0.f);
+    float range = t ? t->getRange() : 100.f;
+    cache[type] = range;
+    return range;
 }

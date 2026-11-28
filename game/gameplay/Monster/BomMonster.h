@@ -1,8 +1,8 @@
 #pragma once
 #include "Monster.h"
 
-class BomMonster : public Monster {//爆炸
+// 自爆怪：本身不难打，但一旦漏到基地就是 8 点伤害 —— 优先级很高
+class BomMonster : public Monster {
 public:
     BomMonster(float x, float y);
-    // TODO: 在这里加该怪的特殊能力（爆炸）
 };

@@ -1,28 +1,27 @@
 #include "IceTower.h"
-#include "TowerFactory.h"          // 报名要用它
-#include "../Bullet/IceBullet.h"   // fireBullet 要发冰弹（用别人先打招呼）
+#include "TowerFactory.h"
+#include "../Bullet/IceBullet.h"
 
+// 冰塔：伤害很低，但减速叠层是"防线能不能撑住"的关键
 IceTower::IceTower(float x, float y) : Tower(TowerType::Ice, x, y) {
-    damage = 5.f; range = 100.f; fireRate = 0.7f; slowFactor = 0.5f; slowDuration = 2.f; cost = 140;
-}
-void IceTower::attack() {
-    // 发射已由基类 act → fireBullet 管，attack 留着以后用
-    resetCooldown();
+    damage = 8.f;
+    range = 120.f;
+    fireRate = 0.6f;
+    slowFactor = 0.55f;
+    slowDuration = 2.2f;
+    cost = 90;
 }
 
 void IceTower::upgrade() {
-    //冰塔独特升级机制，不好想啊
     Tower::upgrade();
-    
+    slowDuration += 0.35f;   // 基础升级已经乘过 1.1，这里再补一点，让冰塔越升越"冻"
 }
 
-// 冰塔发冰弹：把冰塔的减速数值塞进冰弹（override 基类的普通弹）
 std::unique_ptr<Bullet> IceTower::fireBullet(SDL_FPoint dir) {
     return std::make_unique<IceBullet>(pos, dir, damage, slowFactor, slowDuration);
 }
 
-// 报名段：程序启动时自动执行，替 IceTower 报名（注意要 return true！）
-static bool IceRegistered = [] {
+static bool iceRegistered = [] {
     TowerFactory::registerTower(TowerType::Ice,
         [](float x, float y) { return std::make_unique<IceTower>(x, y); });
     return true;

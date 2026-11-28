@@ -1,116 +1,125 @@
 #include "Tower.h"
-#include "../Player/Player.h"   // act 要用 player.monsters（怪都在 Player 手里）
-#include "../Bullet/Bullet.h"   // 发射要用 Bullet
-#include "../../../engine/math/Math2D.h"   // 算方向要用 normalize
+#include "../Player/Player.h"
+#include "../Bullet/Bullet.h"
+#include "../../../engine/math/Math2D.h"
 
+#include <algorithm>
+#include <cmath>
 
-Tower::Tower(TowerType type, float x, float y)   //侯捷P39可以回顾构造函数，赋初始值，建立类的不变量
-    : type(type),
-    pos{x, y},
-    cooldown(0.f),
-    level(1),
-     slowFactor(0.f)
-{
-    // 具体数值由各派生塔构造函数设置
-}
+Tower::Tower(TowerType type, float x, float y) : type(type), pos{x, y} {}
 
-Tower::~Tower() = default; //析构调用
+Monster* Tower::findTarget(const std::vector<std::unique_ptr<Monster>>& monsters) const {
+    Monster* best = nullptr;
+    float bestScore = -1e30f;
+    float rangeSq = range * range;
 
+    for (const auto& m : monsters) {
+        if (!m || m->getHp() <= 0.f) continue;
 
+        float dx = m->getPos().x - pos.x;
+        float dy = m->getPos().y - pos.y;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > rangeSq) continue;
 
-Monster* Tower::findTarget(const std::vector<Monster*>& monsters) {
-    float best = range * range;
-    Monster* target = nullptr;
-
-    SDL_FPoint tp = Tower::getPos();  // 塔自己的位置
-
-    for (auto m : monsters) {
-        //活着的怪才打
-        if (m->getHp() <= 0) continue;
-
-        //勾股定理算距离
-        SDL_FPoint mp = m->getPos();
-        float dx = mp.x - tp.x;
-        float dy = mp.y - tp.y;
-        float dist = dx * dx + dy * dy;
-
-        if (dist < best) {
-            best = dist;
-            target = m;
+        float score = 0.f;
+        switch (targetMode) {
+            case TargetMode::First:
+                // 路点走得越远越优先；同一路点里选离塔近的（更快打中）
+                score = m->getProgress() * 100000.f - d2;
+                break;
+            case TargetMode::Strongest:
+                score = m->getHp();
+                break;
+            case TargetMode::Nearest:
+                score = -d2;
+                break;
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            best = m.get();
         }
     }
-    return target;
-}
-
-
-
-void Tower::upgrade() {//默认初始升级
-    level++;
-    damage *=1.2f;
-    range *= 1.05f;
-    damageOverTime *= 1.2f;
-    burDuration *= 1.1f ;
-    slowFactor *= 0.95f ;
-
+    return best;
 }
 
 void Tower::update(float dt) {
     if (cooldown > 0.f) cooldown -= dt;
+    if (muzzleFlash > 0.f) muzzleFlash = std::max(0.f, muzzleFlash - dt);
 }
 
-
-// 每帧行为（默认=攻击塔的打怪逻辑，从 GameScene 搬进来收编）
-// GoldTower 会 override 这个改成"产钱"—— 这就是多态行为
 void Tower::act(Player& player, float dt) {
     update(dt);
-    if (canFire()) {
-        Monster* target = findTarget(player.monsters);   //索敌
-        if (target) {
-            // 算方向：塔到目标
-            SDL_FPoint d = { target->getPos().x - pos.x, target->getPos().y - pos.y };
-            // 发射：造子弹塞进 player.bullets
-            player.bullets.push_back(fireBullet(normalize(d)));
-            resetCooldown();
-        }
+    if (!canFire()) return;
+
+    Monster* target = findTarget(player.monsters);
+    if (!target) return;
+
+    SDL_FPoint d{target->getPos().x - pos.x, target->getPos().y - pos.y};
+    turretAngle = std::atan2(d.y, d.x);
+
+    auto bullet = fireBullet(normalize(d));
+    if (bullet) player.bullets.push_back(std::move(bullet));
+
+    resetCooldown();
+    muzzleFlash = 0.09f;
+}
+
+std::unique_ptr<Bullet> Tower::fireBullet(SDL_FPoint dir) {
+    return std::make_unique<Bullet>(pos, dir, damage);
+}
+
+void Tower::upgrade() {
+    if (isMaxLevel()) return;
+
+    upgradeSpent += getUpgradeCost();   // 先按"当前等级"记账，再升级
+    ++level;
+
+    damage *= 1.25f;
+    range *= 1.06f;
+    fireRate = std::max(0.18f, fireRate * 0.92f);   // 间隔变短 = 攻速变快
+    damageOverTime *= 1.2f;
+    burDuration *= 1.1f;
+    slowFactor = std::max(0.2f, slowFactor * 0.94f);
+    slowDuration *= 1.1f;
+}
+
+void Tower::cycleTargetMode() {
+    switch (targetMode) {
+        case TargetMode::First:     targetMode = TargetMode::Strongest; break;
+        case TargetMode::Strongest: targetMode = TargetMode::Nearest;   break;
+        case TargetMode::Nearest:   targetMode = TargetMode::First;     break;
     }
 }
 
-// 基类默认：发普通子弹（派生塔 override 发自己的特殊弹）
-std::unique_ptr<Bullet> Tower::fireBullet(SDL_FPoint dir) {
-    return std::make_unique<Bullet>(pos, dir, getDamage());
+const char* Tower::getTargetModeName() const {
+    switch (targetMode) {
+        case TargetMode::First:     return "最前";
+        case TargetMode::Strongest: return "最强";
+        case TargetMode::Nearest:   return "最近";
+    }
+    return "最前";
 }
 
-
-
-
-
-
-bool Tower::canFire() const {
-    return cooldown <= 0.f;
+const char* towerName(TowerType type) {
+    switch (type) {
+        case TowerType::Arrow:  return "箭塔";
+        case TowerType::Cannon: return "加农炮";
+        case TowerType::Magic:  return "魔法塔";
+        case TowerType::Ice:    return "冰塔";
+        case TowerType::Tar:    return "焦油塔";
+        case TowerType::Gold:   return "金库";
+    }
+    return "塔";
 }
 
-void Tower::resetCooldown() {
-    cooldown = fireRate;
+const char* towerDescription(TowerType type) {
+    switch (type) {
+        case TowerType::Arrow:  return "攻速快，单体";
+        case TowerType::Cannon: return "范围溅射";
+        case TowerType::Magic:  return "穿透两个目标";
+        case TowerType::Ice:    return "减速叠层";
+        case TowerType::Tar:    return "持续灼烧";
+        case TowerType::Gold:   return "定期产金币";
+    }
+    return "";
 }
-
-float Tower::getCooldown() const {
-    return cooldown;
-}
-
-
-
-
-
-
-
-// 各塔数值已拆到各自派生类构造函数（KingdomRush 风格）
-
-
-
-
-
-
-
-
-
-// 各塔的实现已拆到独立文件（ArrowTower.cpp 等，KingdomRush 风格）

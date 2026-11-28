@@ -1,90 +1,85 @@
 #pragma once
 #include <SDL3/SDL.h>
+#include <memory>
 #include <vector>
-#include <memory>   // unique_ptr（fireBullet 返回用）
+
+#include "../GameConfig.h"
 #include "../Monster/Monster.h"
 
-class Player;   // 前置声明：act 只用到 Player&，.cpp 里再 include 完整定义（防循环 include）
-class Bullet;   // 前置声明：fireBullet 返回 unique_ptr<Bullet>，.cpp 里再见完整定义
+class Player;   // act 只用到 Player&，.cpp 里再 include 完整定义
+class Bullet;   // fireBullet 返回 unique_ptr<Bullet>，.cpp 里再见完整定义
 
-enum class TowerType { Arrow, Cannon, Magic, Ice ,Tar,Gold};
+enum class TowerType { Arrow, Cannon, Magic, Ice, Tar, Gold };
 
+// 索敌策略：最前（快漏的优先）/ 最强（血最厚的优先）/ 最近
+enum class TargetMode { First, Strongest, Nearest };
+
+// ============================================================
+//  Tower 基类（v2）
+//  新增：索敌策略、等级上限、出售价值、炮塔朝向 + 炮口火光。
+//  数值仍然由各派生塔在自己的构造函数里填（KingdomRush 那套）。
+// ============================================================
 class Tower {
-
-    protected:
-
+protected:
     TowerType type;
     SDL_FPoint pos;
-    float damage{};
-    float range{};
-    float cooldown{};
-    float fireRate{};
-    float slowFactor{};      // 减速比例（冰塔用）
-    float slowDuration{};    // 减速持续秒数（冰塔用）
-    float damageOverTime{};
-    int level{};
-    float burDuration{};
-    int cost{};
+    float damage = 0.f;
+    float range = 0.f;
+    float cooldown = 0.f;
+    float fireRate = 1.f;        // 开火间隔（秒）
+    float slowFactor = 0.5f;
+    float slowDuration = 0.f;
+    float damageOverTime = 0.f;
+    int level = 1;
+    float burDuration = 0.f;
+    int cost = 0;                // 建造价
+    int upgradeSpent = 0;        // 升级累计花费（出售时按总投入返还）
 
-    
+    TargetMode targetMode = TargetMode::First;
+    float turretAngle = -1.5707963f;   // 炮口朝向（弧度，默认朝上）
+    float muzzleFlash = 0.f;           // 开火闪光的剩余时间（纯视觉）
+
 public:
-    explicit Tower(TowerType type, float x, float y);        //explicit防止构造函数进行隐式转换，虽然三参没必要，但加上更严谨
-    virtual ~Tower();                 //virtual析构对应Tower
-    virtual void update(float dt);                          //帧率（u 跟 v能不能四啊，率跟陆💩）
-    virtual void attack() {}          //攻击动作：攻击塔 override；经济塔不攻击，给默认空壳
-    virtual void act(Player& player, float dt);   //每帧行为：攻击塔打怪 / 经济塔产钱（多态行为）
+    explicit Tower(TowerType type, float x, float y);
+    virtual ~Tower() = default;
+
+    virtual void update(float dt);
+    virtual void act(Player& player, float dt);
     virtual std::unique_ptr<Bullet> fireBullet(SDL_FPoint dir);
-    virtual void upgrade();  //升级
+    virtual void upgrade();
 
-    bool canFire() const;      //能不能开火，不能整成无限火力卡死我
-    void resetCooldown();          //重置攻击冷却
+    Monster* findTarget(const std::vector<std::unique_ptr<Monster>>& monsters) const;
 
-    const SDL_FPoint& getPos() const { return pos; }     //拿坐标
-    TowerType getType() const { return type; }        //拿防御塔类型
-    float getDamage() const { return damage; }         //取攻击伤害，灌灌伤，骗骗花
-    float getRange() const { return range; }             //拿射程
-    int getLevel() const { return level; }               //获取当前等级
-    int getUpgradeCost() const { return cost * level; }  // 升级要多少钱（基础价×当前等级 → 等级越高越贵）
-    float getCooldown() const;                     //看剩余冷却，给UI留着用，哪怕画个攻击冷却条呢
-    float getSlowFactor() const { return slowFactor; }         //拿减速比例，给特殊塔用
-    float getDamageOverTime() const {return damageOverTime; }    //拿持续伤害，给持续伤害塔
-    float getBurDuration() const {return burDuration; }   //持续伤害时间
-    int getCost() const {return cost; } //拿钱
+    bool canFire() const { return cooldown <= 0.f; }
+    void resetCooldown() { cooldown = fireRate; }
 
-    // TODO: 加眩晕、感电状态（伤害逐级递减传递）；这一加 Monster 那边也得跟着动
-    
-    Monster* findTarget(const std::vector<Monster*>& monsters);//索敌，找Monster里边的最近的怪
+    // getters
+    const SDL_FPoint& getPos() const { return pos; }
+    TowerType getType() const { return type; }
+    float getDamage() const { return damage; }
+    float getRange() const { return range; }
+    int getLevel() const { return level; }
+    float getCooldown() const { return cooldown; }
+    float getFireRate() const { return fireRate; }
+    float getSlowFactor() const { return slowFactor; }
+    float getSlowDuration() const { return slowDuration; }
+    float getDamageOverTime() const { return damageOverTime; }
+    float getBurDuration() const { return burDuration; }
+    int getCost() const { return cost; }
+    int getInvested() const { return cost + upgradeSpent; }
+    int getSellValue() const { return (int)(getInvested() * cfg::SELL_REFUND); }
+    bool isMaxLevel() const { return level >= cfg::MAX_LEVEL; }
+    int getUpgradeCost() const { return isMaxLevel() ? 0 : cost * level; }
+    float getMuzzleFlash() const { return muzzleFlash; }
+    float getTurretAngle() const { return turretAngle; }
 
+    void cycleTargetMode();
+    TargetMode getTargetMode() const { return targetMode; }
+    const char* getTargetModeName() const;
 };
 
+// 塔的中文名（UI 用）
+const char* towerName(TowerType type);
 
-
-
-// 每种塔一个独立文件（KingdomRush 风格）
-
-
-
-
-
-
-
-
-
-
-
-/*
-class Target
-{
-
-public:
-
-
-
-
-
-
-protected:
-
-
-}
-*/
+// 每种塔一句话简介（商店卡片/提示）
+const char* towerDescription(TowerType type);

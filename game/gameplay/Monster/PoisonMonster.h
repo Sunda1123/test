@@ -1,8 +1,8 @@
 #pragma once
 #include "Monster.h"
 
-class PoisonMonster : public Monster {//毒
+// 毒怪：漏到基地会给基地挂 5 秒持续毒伤（3 点/秒）
+class PoisonMonster : public Monster {
 public:
     PoisonMonster(float x, float y);
-    // TODO: 在这里加该怪的特殊能力（毒）
 };

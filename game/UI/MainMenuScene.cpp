@@ -1,111 +1,135 @@
 #include "MainMenuScene.h"
+
+#include "../../engine/GameApp.h"
 #include "../../engine/SceneRegistry.h"
+#include "../../engine/UI/TextRenderer.h"
+#include "../../engine/audio/Audio.h"
+#include "../../engine/render/Shape.h"
+#include "../gameplay/GameData.h"
 
-// 构造函数：把"我是主菜单"报给基类（跟 ArrowTower 报 TowerType 一个套路）
+#include <cmath>
+#include <cstdio>
+#include <random>
+
 MainMenuScene::MainMenuScene() : Scene(SceneType::MainMenu) {
-    //按钮颜色预设
-    startButton.SetColors({220,60,60,255}, {255,110,110,255}, {160,30,30,255});
-    startButton.SetTextColor({255,255,255,255});
-    SinglePlayerBtn.SetColors({220,60,60,255}, {255,110,110,255}, {160,30,30,255});
-    SinglePlayerBtn.SetTextColor({255,255,255,255});
-    LocalAreaNetworkBtn.SetColors({220,60,60,255}, {255,110,110,255}, {160,30,30,255});
-    LocalAreaNetworkBtn.SetTextColor({255,255,255,255});
-    TeamSetupButton.SetColors({220,60,60,255}, {255,110,110,255}, {160,30,30,255});
-    TeamSetupButton.SetTextColor({255,255,255,255});
-    SettingsButton.SetColors({220,60,60,255}, {255,110,110,255}, {160,30,30,255});
-    SettingsButton.SetTextColor({255,255,255,255});
-    //按钮位置预设
-    startButton.setRect({200,200,150,50});
-    SinglePlayerBtn.setRect({200,250,150,40});
-    LocalAreaNetworkBtn.setRect({200,300,150,40});
-    TeamSetupButton.setRect({200,350,150,40});    
-    SettingsButton.setRect({200,400,150,50});
+    startButton.setRect({370, 240, 260, 56});
+    startButton.SetLabel("开始游戏", 26);
+    startButton.SetColors({38, 132, 92, 255}, {56, 172, 122, 255}, {26, 96, 68, 255});
+    startButton.SetTextColor({240, 255, 246, 255});
 
-    //按钮文字绑定
-    startButton.SetLabel("开始游戏",36);
-    SinglePlayerBtn.SetLabel("单机模式",36);
-    LocalAreaNetworkBtn.SetLabel("局域网联机",36);
-    TeamSetupButton.SetLabel("队伍配置",36);
-    SettingsButton.SetLabel("设置",36);
+    settingsButton.setRect({370, 312, 260, 52});
+    settingsButton.SetLabel("设置", 22);
+    settingsButton.SetColors({52, 62, 88, 255}, {74, 88, 120, 255}, {36, 44, 62, 255});
+    settingsButton.SetTextColor({230, 238, 255, 255});
+
+    lanButton.setRect({370, 380, 260, 52});
+    lanButton.SetLabel("局域网联机（开发中）", 18);
+    lanButton.SetColors({38, 42, 54, 255}, {38, 42, 54, 255}, {38, 42, 54, 255});
+    lanButton.SetTextColor({130, 138, 158, 255});
+    lanButton.SetEnabled(false);
+
+    quitButton.setRect({370, 448, 260, 52});
+    quitButton.SetLabel("退出游戏", 22);
+    quitButton.SetColors({104, 52, 60, 255}, {138, 70, 78, 255}, {78, 38, 44, 255});
+    quitButton.SetTextColor({255, 236, 238, 255});
+
+    std::mt19937 rng(0xBEEF);
+    std::uniform_real_distribution<float> dx(0.f, 1000.f);
+    std::uniform_real_distribution<float> dy(0.f, 700.f);
+    std::uniform_real_distribution<float> ds(1.f, 2.6f);
+    std::uniform_real_distribution<float> dv(4.f, 16.f);
+    std::uniform_real_distribution<float> dp(0.f, 6.28f);
+    for (int i = 0; i < 70; ++i) {
+        stars.push_back({dx(rng), dy(rng), ds(rng), dv(rng), dp(rng)});
+    }
 }
 
+void MainMenuScene::enter() {}
+void MainMenuScene::exit() {}
 
-//这俩给音乐啥的
-// TODO: 进入场景时做什么
-void MainMenuScene::enter() {
-
-}
-// TODO: 离开场景时做什么
-void MainMenuScene::exit() {
-
-}
-
-// 点按钮后的事件，开始游戏，队伍配置，设置
 void MainMenuScene::processEvents(const SDL_Event& e) {
-
-    // 选择游戏模式按钮
     if (startButton.HandleEvent(e)) {
-        showGameMenu = !showGameMenu;
+        Audio::play(Sfx::Click);
+        requestSceneChange(SceneType::SinglePlayer);
     }
-
-    // 事件要转给按钮：悬停/按下的状态更新靠 HandleEvent（不转，按钮就不会变色）
-    if(showGameMenu){
-        bool onSinglePlayer = SinglePlayerBtn.HandleEvent(e);
-        bool onLocalAreaNetwork = LocalAreaNetworkBtn.HandleEvent(e);
-    
-        if (onSinglePlayer)     requestSceneChange(SceneType::SinglePlayer);      // 申请切到单机模式
-        if (onLocalAreaNetwork) requestSceneChange(SceneType::LocalAreaNetwork);  // 申请切到局域网联机
+    if (settingsButton.HandleEvent(e)) {
+        Audio::play(Sfx::Click);
+        requestSceneChange(SceneType::Settings);
     }
-
-
-
-
-
-
-
-    if (TeamSetupButton.HandleEvent(e)) {
-        requestSceneChange(SceneType::TeamSetup);      // TODO:还没做：引擎拿到空场景会忽略
+    if (quitButton.HandleEvent(e)) {
+        Audio::play(Sfx::Click);
+        if (app_) app_->quit();
     }
-
-
-    if (SettingsButton.HandleEvent(e)) {
-        requestSceneChange(SceneType::Settings);       // TODO:同上
-    }
+    // lanButton 是 disabled 的，HandleEvent 永远返回 false（占位，等联机做完再开）
+    lanButton.HandleEvent(e);
 }
 
-
-// TODO: 每帧逻辑
 void MainMenuScene::update(float dt) {
-    //这个，貌似还没有
+    time_ += dt;
+    for (auto& s : stars) {
+        s.y += s.speed * dt;
+        if (s.y > 700.f) {
+            s.y = -4.f;
+            s.x = std::fmod(s.x + 137.f, 1000.f);
+        }
+    }
 }
 
-
-
-//画标题 + 按钮
 void MainMenuScene::render(SDL_Renderer* renderer) {
-    //背景布置和屏幕清空
-    //⚠️ SDL_SetRenderDrawColor 第一个参数是 renderer，别漏（漏了编不过）
-    SDL_SetRenderDrawColor(renderer, 20, 22, 30, 255);
-    SDL_RenderClear(renderer);
+    // 背景：深蓝黑 + 缓慢移动的网格，营造"引擎感"
+    shape::fillRect(renderer, 0, 0, 1000, 700, {13, 15, 22, 255});
 
-    // 标题（中文字走 GDI 绘制，所以不用管控制台编码）
-    drawTextAt(renderer, "I坤塔防", 200, 100, 48, 255, 255, 255);
+    float off = std::fmod(time_ * 9.f, 80.f);
+    for (float x = -80.f + off; x < 1000.f; x += 80.f)
+        shape::line(renderer, x, 0, x, 700, {34, 40, 56, 120});
+    for (float y = -80.f + off * 0.6f; y < 700.f; y += 80.f)
+        shape::line(renderer, 0, y, 1000, y, {34, 40, 56, 120});
 
-    // 常驻按钮
-    startButton.Render(renderer);
-    TeamSetupButton.Render(renderer);
-    SettingsButton.Render(renderer);
-
-    // 模式菜单展开时才画那两个（跟 GameScene 的"选择放塔"一个套路）
-    if (showGameMenu) {
-        SinglePlayerBtn.Render(renderer);
-        LocalAreaNetworkBtn.Render(renderer);
+    // 星点
+    for (const auto& s : stars) {
+        float tw = 0.55f + 0.45f * std::sin(time_ * 2.f + s.phase);
+        shape::fillCircle(renderer, s.x, s.y, s.size, {150, 190, 230, (Uint8)(90 * tw)});
     }
+
+    // 两侧装饰：缓慢旋转的能量环
+    for (int side = 0; side < 2; ++side) {
+        float cx = side == 0 ? 130.f : 870.f;
+        float cy = 360.f;
+        float pulse = 0.5f + 0.5f * std::sin(time_ * 1.3f + side * 2.f);
+        for (int i = 0; i < 3; ++i) {
+            shape::circleOutline(renderer, cx, cy, 48.f + i * 26.f + pulse * 4.f,
+                                 {70, 120, 170, (Uint8)(60 - i * 14)}, 48);
+        }
+        shape::fillCircle(renderer, cx, cy, 22.f, {40, 90, 130, (Uint8)(100 + pulse * 50)});
+        shape::circleOutline(renderer, cx, cy, 22.f, {130, 200, 240, 150}, 32);
+    }
+
+    // 标题
+    drawTextCentered(renderer, "I坤塔防", 503, 94, 58, 0, 0, 0, 170);
+    drawTextCentered(renderer, "I坤塔防", 500, 90, 58, 244, 248, 255);
+    drawTextCentered(renderer, "2D 塔防 · 手搓引擎 · C++17 + SDL3", 500, 168, 14, 150, 165, 195);
+
+    startButton.Render(renderer);
+    settingsButton.Render(renderer);
+    lanButton.Render(renderer);
+    quitButton.Render(renderer);
+
+    // 历史战绩
+    const RecordData& rec = records();
+    shape::fillRoundRect(renderer, 240, 528, 520, 52, 8, {24, 28, 40, 220});
+    shape::roundRectOutline(renderer, 240, 528, 520, 52, 8, {60, 70, 92, 220}, 1.f);
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "最佳：第 %d 波  ·  通关 %d 次  ·  失败 %d 次",
+                  rec.bestWave, rec.victories, rec.defeats);
+    drawTextCentered(renderer, buf, 500, 542, 13, 210, 218, 238);
+
+    drawTextCentered(renderer, "12 波 · 6 种塔 · 7 种怪 · 1 个 BOSS", 500, 620, 12,
+                     110, 120, 145);
+    drawTextCentered(renderer, "v2.0  ·  Made with SDL3", 500, 648, 11, 85, 94, 116);
+
     SDL_RenderPresent(renderer);
 }
 
-// =============================================== 报名（自注册）====================================================
-// 这一行就是"加新场景"的全部成本：场景自己报名，别人一个字都不用改
 static bool regMainMenuScene = [] {
     SceneRegistry::reg(SceneType::MainMenu, [](SceneType) {
         return std::make_unique<MainMenuScene>();

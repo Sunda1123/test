@@ -1,277 +1,639 @@
 #include "GameScene.h"
 #include "HUD.h"
-#include "../../engine/SceneRegistry.h"   // 报名用
-#include "../../engine/UI/HealthBar.h"   // 血条是通用控件，住 engine 层
-#include "../../engine/UI/TextRenderer.h"  // drawTextAt（显示等级/价格）
-#include "../gameplay/Command/PlaceTowerCommand.h"   // 放塔命令（回撤要用，用别人先打招呼）
-#include <cstdlib>   // exit()
-#include <string>    // std::to_string（显示等级/价格用）
 
+#include "../../engine/SceneRegistry.h"
+#include "../../engine/UI/TextRenderer.h"
+#include "../../engine/audio/Audio.h"
+#include "../../engine/math/Math2D.h"
+#include "../../engine/render/Shape.h"
 
+#include "../gameplay/Command/PlaceTowerCommand.h"
+#include "../gameplay/GameConfig.h"
+#include "../gameplay/GameData.h"
+#include "../gameplay/GameSession.h"
+#include "../gameplay/Monster/MonsterFactory.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <string>
 
-//⚡构造函数（开机）
-// 构造：窗口/渲染器归引擎 GameApp 管，场景只管"我这一屏要准备什么"：载地图+摆按钮
+namespace {
+SDL_Color panelBg() { return SDL_Color{24, 27, 38, 235}; }
+SDL_Color panelBorder() { return SDL_Color{62, 70, 92, 255}; }
+SDL_Color accent() { return SDL_Color{255, 196, 80, 255}; }
+SDL_Color muted() { return SDL_Color{150, 158, 178, 255}; }
+} // namespace
+
 GameScene::GameScene() : Scene(SceneType::SinglePlayer) {
-    //  加载地图（地图归 World 管）
-    //  ⚠️ 路径以【exe 所在目录】为基准，不是"运行目录" —— 这样 exe 拷到哪都能跑
-    //     SDL_GetBasePath() 返回 exe 所在文件夹（带结尾分隔符）
-    //     返回类型是 const char* → 内存归 SDL 自己管，【不要】free（SDL2 是 char* 要 SDL_free，3 改了）
-    std::string mapPath = "data/filepath.json";        // 兜底：万一拿不到 base path
-    if (const char* base = SDL_GetBasePath()) {
-        mapPath = std::string(base) + "data/filepath.json";
-    }
+    // 地图路径以 exe 所在目录为基准（build 脚本会把 data/ 拷到 exe 旁边）
+    std::string mapPath = "data/filepath.json";
+    if (const char* base = SDL_GetBasePath()) mapPath = std::string(base) + "data/filepath.json";
 
     if (!world.loadMap(mapPath)) {
-        SDL_Log("地图加载失败！找不到：%s", mapPath.c_str());
-        // ⚠️ 必须写 std::exit：因为本类继承了 Scene::exit()，那个名字把全局的 ::exit(int) 遮住了
+        std::string msg = "地图加载失败：\n" + mapPath +
+                          "\n\n请确认 data/filepath.json 和 game.exe 在同一个目录。";
+        SDL_Log("[GameScene] %s", msg.c_str());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "I坤塔防 · 启动失败", msg.c_str(), nullptr);
         std::exit(1);
     }
-    surchPlaceTowerBtn.setRect({760, 20, 120, 40});    // 选择放塔按钮
-    placeArrowTowerBtn.setRect({650, 70, 120, 40});    // 放箭塔按钮
-    placeCannonTowerBtn.setRect({650, 120, 120, 40});    // 放炮塔按钮
-    placeMagicTowerBtn.setRect({650, 170, 120, 40});    // 放法塔按钮
-    placeIceTowerBtn.setRect({650, 220, 120, 40});    // 放冰塔按钮
-    placeTarTowerBtn.setRect({650, 270, 120, 40});    // 放焦油塔按钮
-    placeGoldTowerBtn.setRect({650, 320, 120, 40});    // 放金币塔按钮
-    spawnMonsterBtn.setRect({760, 70, 120, 40});  // 放怪按钮 TODO: 以后也要做成多怪选择（现在是等多怪出生点，再写选中怪出生点之后弹出选哪个怪）
-    upgradeBtn.setRect({760, 170, 120, 40});  //升级按钮TODO：等后边开分支升级，可以用轮盘，来个超多升级方向，给engine的math加点料
-    upgradeBtn.SetLabel("升级", 18);
-    undoBtn.setRect({760, 120, 120, 40});    // 撤销按钮（撤回上一步放塔）
 
-    //绑定文字：rect 就是框，字按 rect 居中贴上去（常驻按钮也要字，不然没字怪怪的）
-    placeArrowTowerBtn.SetLabel("箭塔",   18);
-    placeCannonTowerBtn.SetLabel("加农炮", 18);
-    placeMagicTowerBtn.SetLabel("魔法",   18);
-    placeIceTowerBtn.SetLabel("冰",      18);
-    placeTarTowerBtn.SetLabel("焦油",    18);
-    placeGoldTowerBtn.SetLabel("金币",   18);
-
-    surchPlaceTowerBtn.SetLabel("选择放塔", 18);
-    spawnMonsterBtn.SetLabel("放怪", 18);
-    undoBtn.SetLabel("撤销", 18);
+    buildUi();
+    Audio::setVolume(settings().volume);
+    showBanner("准备防守", "用金币建造防御塔，撑过 12 波", {140, 220, 255, 255});
 }
 
-// （析构不用写：SDL 清理归引擎基类 GameApp 析构管；塔/怪归 World/Player 析构管）
+void GameScene::buildUi() {
+    // 顶栏
+    pauseBtn.setRect({904, 12, 76, 40});
+    pauseBtn.SetLabel("暂停", 16);
+    pauseBtn.SetColors({52, 58, 76, 255}, {74, 82, 106, 255}, {38, 42, 56, 255});
+    pauseBtn.SetTextColor({225, 230, 240, 255});
 
+    speedBtn.setRect({820, 12, 76, 40});
+    speedBtn.SetLabel("x1", 18);
+    speedBtn.SetColors({40, 70, 110, 255}, {60, 96, 145, 255}, {30, 52, 82, 255});
+    speedBtn.SetTextColor({220, 240, 255, 255});
 
-// （occupy 是 Map 的活，已放回 Map.cpp——GameScene 只负责调用 map.occupy，不碰格子细节）
+    // 侧栏：下一波
+    nextWaveBtn.setRect({652, 142, 316, 42});
+    nextWaveBtn.SetLabel("下一波", 18);
+    nextWaveBtn.SetColors({38, 120, 86, 255}, {54, 155, 110, 255}, {28, 92, 66, 255});
+    nextWaveBtn.SetTextColor({235, 255, 240, 255});
 
+    // 底部检视栏
+    targetBtn.setRect({596, 592, 116, 40});
+    targetBtn.SetLabel("目标:最前", 15);
+    targetBtn.SetColors({62, 86, 140, 255}, {84, 112, 175, 255}, {45, 62, 104, 255});
+    targetBtn.SetTextColor({230, 238, 255, 255});
 
-//处理事件：引擎 poll 好【一个】事件喂进来，我只管"这一个事件我怎么办"
-void GameScene::processEvents(const SDL_Event& event) {
-    // 记录：这次事件是不是点到了 UI 按钮（点了就不当"点地图放塔"，防误触重置 placingTower）
+    upgradeBtn.setRect({722, 592, 116, 40});
+    upgradeBtn.SetLabel("升级", 16);
+    upgradeBtn.SetColors({176, 122, 42, 255}, {210, 152, 62, 255}, {132, 90, 30, 255});
+    upgradeBtn.SetTextColor({255, 250, 235, 255});
+
+    sellBtn.setRect({848, 592, 116, 40});
+    sellBtn.SetLabel("出售", 16);
+    sellBtn.SetColors({130, 66, 70, 255}, {165, 88, 92, 255}, {98, 48, 52, 255});
+    sellBtn.SetTextColor({255, 238, 238, 255});
+
+    // 暂停面板
+    resumeBtn.setRect({360, 296, 280, 48});
+    resumeBtn.SetLabel("继续游戏", 22);
+    resumeBtn.SetColors({38, 130, 92, 255}, {56, 168, 120, 255}, {28, 98, 70, 255});
+    resumeBtn.SetTextColor({240, 255, 246, 255});
+
+    restartBtn.setRect({360, 358, 280, 48});
+    restartBtn.SetLabel("重新开始", 22);
+    restartBtn.SetColors({176, 122, 42, 255}, {210, 152, 62, 255}, {132, 90, 30, 255});
+    restartBtn.SetTextColor({255, 250, 235, 255});
+
+    menuBtn.setRect({360, 420, 280, 48});
+    menuBtn.SetLabel("返回主菜单", 22);
+    menuBtn.SetColors({64, 68, 84, 255}, {88, 94, 114, 255}, {46, 50, 62, 255});
+    menuBtn.SetTextColor({235, 238, 246, 255});
+
+    // 塔商店卡片（2 列 × 3 行）
+    const TowerType order[6] = {TowerType::Arrow, TowerType::Cannon, TowerType::Magic,
+                                TowerType::Ice, TowerType::Tar, TowerType::Gold};
+    for (int i = 0; i < 6; ++i) {
+        int col = i % 2;
+        int row = i / 2;
+        cards[i].type = order[i];
+        cards[i].rect = {652.f + col * 158.f, 232.f + row * 90.f, 150.f, 82.f};
+    }
+}
+
+// ============================================================
+//  输入
+// ============================================================
+void GameScene::processEvents(const SDL_Event& e) {
+    if (e.type == SDL_EVENT_MOUSE_MOTION) {
+        mouse = {e.motion.x, e.motion.y};
+        updateHover();
+    } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        mouse = {e.button.x, e.button.y};
+        updateHover();
+    }
+
+    if (resultRequested) {
+        // 结算动画期间按任意键跳过
+        if (e.type == SDL_EVENT_KEY_DOWN) resultDelay = 0.f;
+        return;
+    }
+
+    if (paused) {
+        if (resumeBtn.HandleEvent(e)) paused = false;
+        if (restartBtn.HandleEvent(e)) requestSceneChange(SceneType::SinglePlayer);
+        if (menuBtn.HandleEvent(e)) requestSceneChange(SceneType::MainMenu);
+        if (e.type == SDL_EVENT_KEY_DOWN &&
+            (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_SPACE || e.key.key == SDLK_P)) {
+            paused = false;
+        }
+        return;
+    }
+
     bool clickedUI = false;
 
-    // "选择放塔"按钮：点一下展开/收起塔菜单
-    if (surchPlaceTowerBtn.HandleEvent(event)) {
-        showTowerMenu = !showTowerMenu;
-        clickedUI = true;
-    }
+    if (pauseBtn.HandleEvent(e)) { togglePause(); clickedUI = true; }
+    if (speedBtn.HandleEvent(e)) { cycleSpeed(); clickedUI = true; }
+    if (nextWaveBtn.HandleEvent(e)) { callNextWave(); clickedUI = true; }
+    if (upgradeBtn.HandleEvent(e)) { upgradeSelected(); clickedUI = true; }
+    if (sellBtn.HandleEvent(e)) { sellSelected(); clickedUI = true; }
+    if (targetBtn.HandleEvent(e)) { cycleTarget(); clickedUI = true; }
 
-    // 放怪按钮：常驻，点就出怪
-    if (spawnMonsterBtn.HandleEvent(event)) {
-        world.player.spawnMonster(world.map.getPath()[0].x, world.map.getPath()[0].y);
-        clickedUI = true;
-    }
-
-    // 撤销按钮：撤回上一步放塔（退钱+删塔+清格）
-    if (undoBtn.HandleEvent(event)) {
-        undo();
-        clickedUI = true;
-    }
-
-    // 升级按钮：给当前选中的塔升一级
-    // 两道门：① 得选中了一座塔  ② 钱得够
-    if (upgradeBtn.HandleEvent(event)) {
-        clickedUI = true;
-        if (selectedTower && world.player.getGold() >= selectedTower->getUpgradeCost()) {
-            world.player.addGold(-selectedTower->getUpgradeCost());   // 扣钱（addGold 收负数就是花）
-            selectedTower->upgrade();                                 // ★ 多态：各塔跑自己那份 upgrade
+    // 商店卡片：自己画，所以自己判命中
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+        SDL_FPoint pt{e.button.x, e.button.y};
+        for (const auto& card : cards) {
+            if (!SDL_PointInRectFloat(&pt, &card.rect)) continue;
+            selectedType = card.type;
+            placing = true;
+            selectedIndex = -1;
+            clickedUI = true;
+            Audio::play(Sfx::Click);
+            break;
         }
     }
 
-    // 键盘 U 也能撤销（点按钮之外给个快捷键）
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_U) {
-        undo();
-    }
+    // 地图上的左右键
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        float mx = e.button.x, my = e.button.y;
+        bool inMap = mx >= kMapX && my >= kMapY &&
+                     mx < kMapX + world.map.getWidth() * world.map.getTileSize() &&
+                     my < kMapY + world.map.getHeight() * world.map.getTileSize();
 
-    // 临时回主菜单：ESC（以后会改成"暂停"，暂停菜单里再选回主菜单）
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
-        requestSceneChange(SceneType::MainMenu);
-    }
-
-    // 调试键 K：直接把基地血打空（不然要等 100 次才能看到结算界面）
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_K) {
-        world.player.takeBaseDamage(world.player.getMaxBaseHealth());
-    }
-
-    // 塔菜单展开时才接收 6 个塔按钮（点哪个→选它+进放置+收起菜单）
-    if (showTowerMenu) {
-        bool onArrow  = placeArrowTowerBtn.HandleEvent(event);
-        bool onCannon = placeCannonTowerBtn.HandleEvent(event);
-        bool onMagic  = placeMagicTowerBtn.HandleEvent(event);
-        bool onIce    = placeIceTowerBtn.HandleEvent(event);
-        bool onTar    = placeTarTowerBtn.HandleEvent(event);
-        bool onGold   = placeGoldTowerBtn.HandleEvent(event);
-        if (onArrow || onCannon || onMagic || onIce || onTar || onGold) clickedUI = true;
-
-        if (onArrow)  { world.player.setTowerType(TowerType::Arrow);  placingTower = true; showTowerMenu = false; }
-        if (onCannon) { world.player.setTowerType(TowerType::Cannon); placingTower = true; showTowerMenu = false; }
-        if (onMagic)  { world.player.setTowerType(TowerType::Magic);  placingTower = true; showTowerMenu = false; }
-        if (onIce)    { world.player.setTowerType(TowerType::Ice);    placingTower = true; showTowerMenu = false; }
-        if (onTar)    { world.player.setTowerType(TowerType::Tar);    placingTower = true; showTowerMenu = false; }
-        if (onGold)   { world.player.setTowerType(TowerType::Gold);   placingTower = true; showTowerMenu = false; }
-    }
-
-    // 放置模式：点地图 → 放当前选中的塔（这次点了 UI 按钮就不算点地图）
-    if (placingTower && !clickedUI && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-        int col = event.button.x / world.map.getTileSize();   // 像素 → 格子
-        int row = event.button.y / world.map.getTileSize();
-        // 能建 + 钱够才放（execute 一定成功，history 里的命令都"做过"，撤销才安全）
-        if (world.map.isBuildable(col, row) &&
-            world.player.getGold() >= world.player.getTowerCost()) {
-            float cx = col * world.map.getTileSize() + world.map.getTileSize()/2.0f;  // 格子中心
-            float cy = row * world.map.getTileSize() + world.map.getTileSize()/2.0f;
-            // 走"命令模式"：放塔打包成一条命令压进历史，以后能撤销（退钱+删塔+清格）
-            history.push_back(std::make_unique<PlaceTowerCommand>(&world.player, &world.map, cx, cy));
-            history.back()->execute();   // execute 自己干：放塔+扣钱+占格
-        }
-        placingTower = false;
-    }
-
-    // 非放置模式：点地图 = 选中那座塔（点空处 = 取消选中）
-    if (!placingTower && !clickedUI && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-        float mx = event.button.x, my = event.button.y;
-        float bestSq = 20.f * 20.f;   // 距离【平方】阈值：20 像素内才算点中（免开方）
-        Tower* best = nullptr;        // 借用指针：只记地址，不抢所有权
-
-        for (auto& t : world.player.towers) {   // ⚠️ auto& 必须带 &（unique_ptr 不能拷贝）
-            SDL_FPoint p = t->getPos();
-            float dx = mx - p.x;
-            float dy = my - p.y;
-            float sq = dx * dx + dy * dy;
-            if (sq < bestSq) { bestSq = sq; best = t.get(); }   // t.get() = 借地址
-        }
-        selectedTower = best;   // 一个都没点中 → best 还是 nullptr → 顺便就是"取消选中"
-    }
-}
-
-
-//逻辑更新：玩法全在 World 里，界面只负责喊它
-void GameScene::update(float dt){
-    world.update(dt);
-
-    // 胜负判定：基地血空了 → 申请切到结算界面
-    // （玩法层只报告事实，跳不跳由界面层决定 —— GameScene 就是那个"界面层"）
-    if (world.player.getBaseHealth() <= 0) {
-        requestSceneChange(SceneType::GameOver1);   // 单机局的失败
-    }
-}
-
-
-//绘制：renderer 由引擎（run）传进来——场景不自己开窗口，只管往纸上画
-void GameScene::render(SDL_Renderer* renderer) {
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-        SDL_RenderClear(renderer);
-
-        world.map.render(renderer);
-
-        // 画塔（蓝色方块）
-        for (auto& t : world.player.towers) {
-            SDL_FPoint p = t->getPos();
-            SDL_SetRenderDrawColor(renderer, 50, 100, 255, 255);
-            SDL_FRect rect = { p.x - 10, p.y - 10, 20, 20 };
-            SDL_RenderFillRect(renderer, &rect);
-
-            // 选中的那座：外面再套一个黄框（不然玩家不知道选中的是谁）
-            if (t.get() == selectedTower) {
-                SDL_SetRenderDrawColor(renderer, 255, 220, 60, 255);
-                SDL_FRect hl = { p.x - 14, p.y - 14, 28, 28 };
-                SDL_RenderRect(renderer, &hl);   // 描边（SDL3 里叫 RenderRect）
+        if (e.button.button == SDL_BUTTON_RIGHT) {
+            if (placing) placing = false;
+            else selectedIndex = -1;
+            clickedUI = true;
+        } else if (e.button.button == SDL_BUTTON_LEFT && !clickedUI) {
+            if (inMap) {
+                int ts = world.map.getTileSize();
+                int col = (int)((mx - kMapX) / ts);
+                int row = (int)((my - kMapY) / ts);
+                if (placing) tryPlaceTower(col, row);
+                else selectTowerAt(mx, my);
+            } else if (!placing) {
+                selectedIndex = -1;
             }
         }
+    }
 
-        // 画怪（红色方块）
-        for (auto m : world.player.monsters) {
-            SDL_FPoint p = m->getPos();
-            SDL_SetRenderDrawColor(renderer, 220, 50, 50, 255);
-            SDL_FRect rect = { p.x - 8, p.y - 8, 16, 16 };
-            SDL_RenderFillRect(renderer, &rect);
-        }
-
-        // 画子弹（默认黄色小点；焦油弹会 override 成焦绿色）
-        for (auto& b : world.player.bullets) {
-            SDL_FPoint p = b->getPos();
-            SDL_Color c = b->getColor();
-            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
-            SDL_FRect rect = { p.x - 3, p.y - 3, 6, 6 };
-            SDL_RenderFillRect(renderer, &rect);
-        }
-        // 金币框 + 金币数字（左上角）
-        drawGoldBox(renderer, 20, 20, 150, 30, world.player.getGold());
-
-        // 基地血条（金币框下方 y=60，留 10 像素间距）
-        // 血条数据统一从 Player 拿（getBaseHealth / getMaxBaseHealth）
-        drawHealthBar(renderer, 20, 60, 150, 20,
-                      (float)world.player.getBaseHealth() / (float)world.player.getMaxBaseHealth());
-
-        // 右侧栏：常驻 = 选择放塔 + 放怪；点"选择放塔"才展开 6 塔菜单
-        surchPlaceTowerBtn.Render(renderer);
-        if (showTowerMenu) {
-            placeArrowTowerBtn.Render(renderer);
-            placeCannonTowerBtn.Render(renderer);
-            placeMagicTowerBtn.Render(renderer);
-            placeIceTowerBtn.Render(renderer);
-            placeTarTowerBtn.Render(renderer);
-            placeGoldTowerBtn.Render(renderer);
-        }
-        spawnMonsterBtn.Render(renderer);
-        undoBtn.Render(renderer);
-
-        // 升级按钮：只在选中塔时出现，而且【跟着塔走】
-        if (selectedTower) {
-            SDL_FPoint tp = selectedTower->getPos();
-            const float bw = 120.f, bh = 40.f, gap = 25.f;   // 按钮尺寸 + 离塔的间距
-
-            // 窗口宽度：renderer → window（不用麻烦引擎给场景开口子）
-            int winW = 800;
-            if (SDL_Window* win = SDL_GetRenderWindow(renderer)) {
-                SDL_GetWindowSize(win, &winW, nullptr);
-            }
-
-            // 默认贴塔正下方；顶到左边界就挪到塔右边，顶到右边界就挪到塔左边
-            float bx = tp.x - bw / 2.f;
-            if (bx < 0.f)             bx = tp.x + gap;         // 超左 → 放塔右侧
-            else if (bx + bw > winW)  bx = tp.x - gap - bw;    // 超右 → 放塔左侧
-
-            upgradeBtn.setRect({bx, tp.y + gap, bw, bh});   // rect 一变，HandleEvent 的命中区自动跟着变
-            upgradeBtn.Render(renderer);
-            // 顺便显示等级和升级价格（不然玩家不知道点了到底有没有变化）
-            std::string info = "Lv." + std::to_string(selectedTower->getLevel()) + " 升级需 " + std::to_string(selectedTower->getUpgradeCost());
-            drawTextAt(renderer, info, 20, 100, 20, 255, 220, 60);
-            SDL_FPoint p = selectedTower->getPos();
-            upgradeBtn.setRect({p.x - 60, p.y + 25, 120, 40});   // 塔正下方
-            upgradeBtn.Render(renderer);
-        }
-        SDL_RenderPresent(renderer);
-
+    handleKey(e);
 }
 
-// 主循环不用写：run() 继承自引擎 GameApp（发令枪），自动调上面三个钩子
+void GameScene::handleKey(const SDL_Event& e) {
+    if (e.type != SDL_EVENT_KEY_DOWN) return;
 
-// 撤销上一步：让栈顶命令"还账"（退钱+删塔+清格），然后弹掉它
+    switch (e.key.key) {
+        case SDLK_ESCAPE:
+            if (placing) placing = false;
+            else if (selectedIndex >= 0) selectedIndex = -1;
+            else togglePause();
+            break;
+        case SDLK_SPACE:
+        case SDLK_P:
+            togglePause();
+            break;
+        case SDLK_F:
+            cycleSpeed();
+            break;
+        case SDLK_U:
+            undo();
+            break;
+        case SDLK_K:
+            // 调试快捷键（Ctrl+K 基地 -50 / Ctrl+Shift+K 直接胜利）
+            // 只给开发时快速看结算界面用，正常游玩不会误触
+            if ((e.key.mod & SDL_KMOD_CTRL) && (e.key.mod & SDL_KMOD_SHIFT)) {
+                finishGame(true);
+            } else if (e.key.mod & SDL_KMOD_CTRL) {
+                world.player.takeBaseDamage(50);
+                showToast("调试：基地 -50", {255, 140, 120, 255});
+            }
+            break;
+        case SDLK_1: case SDLK_2: case SDLK_3:
+        case SDLK_4: case SDLK_5: case SDLK_6: {
+            int idx = (int)(e.key.key - SDLK_1);
+            selectedType = (TowerType)idx;
+            placing = true;
+            selectedIndex = -1;
+            Audio::play(Sfx::Click);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void GameScene::updateHover() {
+    int ts = world.map.getTileSize();
+    float localX = mouse.x - kMapX;
+    float localY = mouse.y - kMapY;
+    int w = world.map.getWidth() * ts;
+    int h = world.map.getHeight() * ts;
+
+    mouseInMap = localX >= 0 && localY >= 0 && localX < w && localY < h;
+    if (mouseInMap) {
+        hoverCol = (int)(localX / ts);
+        hoverRow = (int)(localY / ts);
+    } else {
+        hoverCol = hoverRow = -1;
+    }
+
+    hoveredCard = -1;
+    SDL_FPoint pt{mouse.x, mouse.y};
+    for (int i = 0; i < 6; ++i) {
+        if (SDL_PointInRectFloat(&pt, &cards[i].rect)) { hoveredCard = i; break; }
+    }
+}
+
+// ============================================================
+//  更新
+// ============================================================
+void GameScene::update(float dt) {
+    playTime += dt;
+    if (shakeTime > 0.f) {
+        shakeTime -= dt;
+        if (shakeTime <= 0.f) { shakeTime = 0.f; shakeMag = 0.f; }
+    }
+    if (baseFlash > 0.f) baseFlash -= dt;
+    if (bannerTime > 0.f) bannerTime -= dt;
+    if (toastTime > 0.f) toastTime -= dt;
+
+    particles.update(dt);
+
+    for (auto& f : floaters) {
+        f.pos.y += f.vy * dt;
+        f.life -= dt;
+    }
+    floaters.erase(std::remove_if(floaters.begin(), floaters.end(),
+                                  [](const FloatingText& f) { return f.life <= 0.f; }),
+                   floaters.end());
+
+    if (resultRequested) {
+        resultDelay -= dt;
+        if (resultDelay <= 0.f) {
+            requestSceneChange(pendingVictory ? SceneType::Victory1 : SceneType::GameOver1);
+        }
+        return;
+    }
+
+    if (paused) return;
+
+    for (int step = 0; step < gameSpeed; ++step) {
+        world.update(dt);
+        applyWorldEvents(world.consumeEvents());
+
+        if (resultRequested) break;
+        if (world.isDefeat()) { finishGame(false); break; }
+        if (world.isVictory()) { finishGame(true); break; }
+    }
+
+    updateUiLabels();
+}
+
+void GameScene::applyWorldEvents(std::vector<WorldEvent> events) {
+    for (const auto& e : events) {
+        switch (e.type) {
+            case WorldEventType::BulletHit:
+                particles.burst(e.pos.x, e.pos.y, 3, {255, 228, 150, 190},
+                                30.f, 95.f, 0.12f, 0.28f, 1.2f, 2.4f);
+                break;
+
+            case WorldEventType::MonsterKilled: {
+                SDL_Color c = monsterColor(e.monster);
+                int amount = e.monster == MonsterType::BOSS ? 34 : 10;
+                particles.burst(e.pos.x, e.pos.y, amount, c, 40.f, 170.f,
+                                0.3f, 0.75f, 2.f, 5.f);
+                addFloater("+" + std::to_string(e.value), e.pos.x, e.pos.y - 12.f,
+                           {255, 216, 92, 255});
+                if (e.monster == MonsterType::BOSS) {
+                    addShake(8.f, 0.4f, true);
+                    showBanner("BOSS 倒下", "最后一波压力骤减", {255, 216, 92, 255});
+                } else {
+                    Audio::play(Sfx::Hit, 0.5f);
+                }
+                break;
+            }
+
+            case WorldEventType::MonsterLeaked: {
+                SDL_FPoint base = world.map.getBasePoint();
+                addShake(11.f, 0.38f);
+                baseFlash = 0.65f;
+                particles.burst(base.x, base.y, 18, {255, 72, 72, 230},
+                                60.f, 230.f, 0.35f, 0.8f, 2.f, 5.f);
+                addFloater("-" + std::to_string(e.value), base.x, base.y - 24.f,
+                           {255, 96, 96, 255});
+                showToast("漏怪！基地 -" + std::to_string(e.value) +
+                              "（" + monsterName(e.monster) + "）",
+                          {255, 120, 110, 255});
+                Audio::play(Sfx::Leak);
+                break;
+            }
+
+            case WorldEventType::WaveStarted: {
+                showBanner("第 " + std::to_string(e.wave) + " 波",
+                           world.waves.describeWave(e.wave - 1), accent());
+                Audio::play(Sfx::Wave);
+                break;
+            }
+
+            case WorldEventType::TowerFired: {
+                switch (e.tower) {
+                    case TowerType::Arrow:  Audio::play(Sfx::ShootArrow, 0.55f); break;
+                    case TowerType::Cannon: Audio::play(Sfx::ShootCannon, 0.6f); break;
+                    case TowerType::Magic:  Audio::play(Sfx::ShootMagic, 0.55f); break;
+                    case TowerType::Ice:    Audio::play(Sfx::ShootIce, 0.55f); break;
+                    case TowerType::Tar:    Audio::play(Sfx::ShootTar, 0.55f); break;
+                    case TowerType::Gold:   Audio::play(Sfx::Click, 0.45f); break;
+                }
+                break;
+            }
+
+            case WorldEventType::Victory:
+                finishGame(true);
+                break;
+
+            case WorldEventType::Defeat:
+                finishGame(false);
+                break;
+        }
+    }
+}
+
+void GameScene::finishGame(bool victory) {
+    if (resultRequested) return;
+    resultRequested = true;
+    pendingVictory = victory;
+    resultDelay = 1.6f;
+
+    GameSession& s = gameSession();
+    s.victory = victory;
+    s.waveReached = victory ? world.waves.getTotalWaves()
+                            : std::max(1, world.waves.getWaveNumber());
+    s.totalWaves = world.waves.getTotalWaves();
+    s.kills = world.player.getKills();
+    s.leaked = world.player.getLeaked();
+    s.towersBuilt = world.player.getTowersBuilt();
+    s.goldEarned = world.player.getGoldEarned();
+    s.baseHealth = world.player.getBaseHealth();
+    s.maxBaseHealth = world.player.getMaxBaseHealth();
+    s.duration = world.getElapsed();
+
+    RecordData& rec = records();
+    rec.bestWave = std::max(rec.bestWave, s.waveReached);
+    rec.bestKills = std::max(rec.bestKills, s.kills);
+    if (victory) {
+        ++rec.victories;
+        if (rec.bestTime <= 0.f || s.duration < rec.bestTime) rec.bestTime = s.duration;
+    } else {
+        ++rec.defeats;
+    }
+    saveRecords();
+
+    if (victory) {
+        showBanner("防守成功！", "12 波全部清空", {130, 255, 170, 255});
+        Audio::play(Sfx::Victory);
+    } else {
+        showBanner("基地失守", "下一次，多放两座冰塔", {255, 110, 110, 255});
+        Audio::play(Sfx::Defeat);
+    }
+}
+
+// ============================================================
+//  操作
+// ============================================================
+Tower* GameScene::selectedTower() {
+    return world.player.getTower(selectedIndex);
+}
+
+int GameScene::towerIndexAt(float x, float y) const {
+    for (int i = 0; i < (int)world.player.towers.size(); ++i) {
+        SDL_FPoint p = world.player.towers[(size_t)i]->getPos();
+        float dx = x - (p.x + kMapX);
+        float dy = y - (p.y + kMapY);
+        if (dx * dx + dy * dy <= 24.f * 24.f) return i;
+    }
+    return -1;
+}
+
+SDL_FPoint GameScene::tileCenter(int col, int row) const {
+    int ts = world.map.getTileSize();
+    return {col * (float)ts + ts * 0.5f, row * (float)ts + ts * 0.5f};
+}
+
+bool GameScene::canPlaceAt(int col, int row) const {
+    return world.map.isBuildable(col, row) &&
+           world.player.getGold() >= world.player.getTowerCost();
+}
+
+void GameScene::tryPlaceTower(int col, int row) {
+    if (!world.map.isBuildable(col, row)) {
+        showToast("这里不能建造（只能放绿色空地）", {255, 130, 110, 255});
+        return;
+    }
+    int cost = world.player.getTowerCost();
+    if (world.player.getGold() < cost) {
+        showToast("金币不足，还差 " + std::to_string(cost - world.player.getGold()),
+                  {255, 130, 110, 255});
+        return;
+    }
+
+    SDL_FPoint c = tileCenter(col, row);
+    int before = world.player.getTowerCount();
+    history.push_back(std::make_unique<PlaceTowerCommand>(&world.player, &world.map,
+                                                          col, row, c.x, c.y));
+    history.back()->execute();
+
+    if (world.player.getTowerCount() > before) {
+        selectedIndex = world.player.getTowerCount() - 1;
+        particles.burst(c.x, c.y, 12, {210, 230, 220, 200}, 30.f, 110.f,
+                        0.2f, 0.45f, 2.f, 4.f);
+        Audio::play(Sfx::Place);
+    } else {
+        history.pop_back();
+        showToast("放塔失败，请再试一次", {255, 130, 110, 255});
+    }
+}
+
+void GameScene::selectTowerAt(float x, float y) {
+    selectedIndex = towerIndexAt(x, y);
+    if (selectedIndex >= 0) Audio::play(Sfx::Click, 0.6f);
+}
+
+void GameScene::upgradeSelected() {
+    Tower* t = selectedTower();
+    if (!t) return;
+    if (t->isMaxLevel()) {
+        showToast("这座塔已经满级了", {180, 210, 255, 255});
+        return;
+    }
+    int cost = t->getUpgradeCost();
+    if (world.player.getGold() < cost) {
+        showToast("金币不足，升级需要 " + std::to_string(cost), {255, 130, 110, 255});
+        return;
+    }
+
+    world.player.addGoldRaw(-cost);
+    t->upgrade();
+
+    SDL_FPoint p = t->getPos();
+    particles.burst(p.x, p.y, 16, {255, 210, 110, 220}, 30.f, 120.f, 0.3f, 0.6f, 2.f, 4.f);
+    addFloater("-" + std::to_string(cost), p.x, p.y - 24.f, {255, 200, 110, 255});
+    Audio::play(Sfx::Upgrade);
+}
+
+void GameScene::sellSelected() {
+    Tower* t = selectedTower();
+    if (!t) return;
+
+    int refund = t->getSellValue();
+    SDL_FPoint p = t->getPos();
+    int ts = world.map.getTileSize();
+    int col = (int)(p.x / ts);
+    int row = (int)(p.y / ts);
+
+    world.player.addGoldRaw(refund);
+    world.player.removeTower(selectedIndex);
+    world.map.release(col, row);
+
+    // 出售会打乱历史命令里的 towerIndex，简单起见清空撤销栈（安全 > 花哨）
+    history.clear();
+    selectedIndex = -1;
+
+    particles.burst(p.x, p.y, 14, {255, 200, 120, 190}, 30.f, 110.f, 0.25f, 0.5f, 2.f, 4.f);
+    addFloater("+" + std::to_string(refund), p.x, p.y - 20.f, {255, 216, 92, 255});
+    showToast("已出售，返还 " + std::to_string(refund) + " 金币");
+    Audio::play(Sfx::Sell);
+}
+
+void GameScene::cycleTarget() {
+    Tower* t = selectedTower();
+    if (!t) return;
+    t->cycleTargetMode();
+    showToast(std::string("索敌策略：") + t->getTargetModeName(), {170, 200, 255, 255});
+    Audio::play(Sfx::Click);
+}
+
 void GameScene::undo() {
-    // ⚠️ 被撤销的塔会被销毁 → selectedTower 就悬空了，先清掉（借用指针的寿命管理）
-    selectedTower = nullptr;
-
-    if (history.empty()) return;   // 没操作可撤（空栈不慌）
-    history.back()->undo();        // 命令自己知道怎么还账
-    history.pop_back();            // 撤完这条就扔
+    if (history.empty()) {
+        showToast("没有可以撤销的操作");
+        return;
+    }
+    history.back()->undo();
+    history.pop_back();
+    selectedIndex = -1;
+    showToast("已撤销上一步放塔");
+    Audio::play(Sfx::Sell, 0.7f);
 }
 
-// ===== 报名（自注册）=====
-// 这一行就是"加新场景"的全部成本：场景自己报名，别人一个字都不用改
+void GameScene::togglePause() {
+    paused = !paused;
+    if (!paused) updateHover();
+    Audio::play(Sfx::Click);
+}
+
+void GameScene::cycleSpeed() {
+    int idx = 0;
+    for (int i = 0; i < 3; ++i)
+        if (speedLevels[i] == gameSpeed) idx = i;
+    gameSpeed = speedLevels[(idx + 1) % 3];
+    Audio::play(Sfx::Click);
+}
+
+void GameScene::callNextWave() {
+    if (!world.waves.hasNextWave() || world.waves.isSpawning()) return;
+
+    if (world.waves.callNextWave(world.player, world.getSpawnPoint())) {
+        int bonus = world.waves.getEarlyCallBonus();
+        if (bonus > 0) {
+            world.player.addGold(bonus);
+            SDL_FPoint spawn = world.getSpawnPoint();
+            addFloater("+" + std::to_string(bonus), spawn.x, spawn.y - 30.f,
+                       {255, 216, 92, 255});
+            showToast("提前叫波，奖励 " + std::to_string(bonus) + " 金币");
+        }
+    }
+}
+
+void GameScene::updateUiLabels() {
+    std::string label;
+    if (world.waves.isSpawning()) {
+        int pct = (int)(world.waves.getWaveProgress() * 100.f);
+        label = "出怪中  " + std::to_string(pct) + "%";
+        nextWaveBtn.SetEnabled(false);
+    } else if (world.waves.hasNextWave()) {
+        int cd = (int)std::ceil(world.waves.getCountdown());
+        label = "下一波  " + std::to_string(cd) + "s";
+        nextWaveBtn.SetEnabled(true);
+    } else {
+        label = "最后一波";
+        nextWaveBtn.SetEnabled(false);
+    }
+    if (nextWaveBtn.GetLabel() != label) nextWaveBtn.SetLabel(label, 18);
+
+    std::string sp = "x" + std::to_string(gameSpeed);
+    if (speedBtn.GetLabel() != sp) speedBtn.SetLabel(sp, 18);
+
+    Tower* t = selectedTower();
+    if (!t) {
+        upgradeBtn.SetEnabled(false);
+        sellBtn.SetEnabled(false);
+        targetBtn.SetEnabled(false);
+        return;
+    }
+
+    if (t->isMaxLevel()) {
+        if (upgradeBtn.GetLabel() != "已满级") upgradeBtn.SetLabel("已满级", 16);
+        upgradeBtn.SetEnabled(false);
+    } else {
+        label = "升级 " + std::to_string(t->getUpgradeCost());
+        if (upgradeBtn.GetLabel() != label) upgradeBtn.SetLabel(label, 16);
+        upgradeBtn.SetEnabled(world.player.getGold() >= t->getUpgradeCost());
+    }
+
+    label = "出售 " + std::to_string(t->getSellValue());
+    if (sellBtn.GetLabel() != label) sellBtn.SetLabel(label, 16);
+    sellBtn.SetEnabled(true);
+
+    label = std::string("目标:") + t->getTargetModeName();
+    if (targetBtn.GetLabel() != label) targetBtn.SetLabel(label, 15);
+    targetBtn.SetEnabled(true);
+}
+
+// ============================================================
+//  特效小工具
+// ============================================================
+void GameScene::addFloater(const std::string& text, float x, float y, SDL_Color color) {
+    if (floaters.size() > 64) floaters.erase(floaters.begin());
+    floaters.push_back(FloatingText{text, {x, y}, 1.1f, 1.1f, -36.f, color});
+}
+
+void GameScene::showToast(const std::string& text, SDL_Color color) {
+    toastText = text;
+    toastColor = color;
+    toastTime = 2.2f;
+}
+
+void GameScene::showBanner(const std::string& title, const std::string& sub, SDL_Color color) {
+    bannerTitle = title;
+    bannerSub = sub;
+    bannerColor = color;
+    bannerMax = 2.4f;
+    bannerTime = bannerMax;
+}
+
+void GameScene::addShake(float magnitude, float time, bool force) {
+    if (!settings().screenShake && !force) return;
+    if (shakeTime <= 0.f) shakeMag = magnitude;
+    else shakeMag = std::max(shakeMag, magnitude);
+    shakeTime = std::max(shakeTime, time);
+}
+
+// ============================================================
+//  报名
+// ============================================================
 static bool regGameScene = [] {
     SceneRegistry::reg(SceneType::SinglePlayer, [](SceneType) {
         return std::make_unique<GameScene>();

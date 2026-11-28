@@ -1,8 +1,7 @@
 #pragma once
 #include "Tower.h"
 
-class ArrowTower : public Tower {//箭
+class ArrowTower : public Tower {
 public:
     ArrowTower(float x, float y);
-    void attack() override;
 };

@@ -1,43 +1,52 @@
 #pragma once
 #include <SDL3/SDL.h>
-#include <vector>
-#include <string>
 #include <cstdint>
+#include <string>
+#include <vector>
 
-enum class TileType : uint8_t {
-    EMPTY = 0,
-    BUILDABLE = 1,
-    PATH = 2,
-    SPAWN = 3,
-    BASE = 4
-};
+enum class TileType : uint8_t { EMPTY = 0, BUILDABLE = 1, PATH = 2, SPAWN = 3, BASE = 4 };
 
-//遍历格子类型
 struct Tile {
     TileType type = TileType::EMPTY;
     bool occupied = false;
 };
 
+// ============================================================
+//  Map（v2）
+//  · JSON 读图加了完整校验（尺寸/行数列数/坐标越界），坏图直接拒绝而不是越界崩
+//  · 渲染改成"深色格线 + 内嵌色块"，比纯色大砖块耐看
+//  · 对外补了 getTileType / getSpawnPoint / getBasePoint，UI 不用猜
+// ============================================================
 class Map {
 public:
     Map() = default;
-    bool loadFromJson(const std::string& filepath);           //Map.h中完成功能🐲
-    const std::vector<SDL_FPoint>& getPath() const { return pathPoints; }
-    void render(SDL_Renderer* renderer) const;                //Map.h中完成功能🐲
-    bool isBuildable(int x, int y) const;                     //能建 = 空地且没被占（实现在 Map.cpp）
-    bool occupy(int x, int y);                                //占一个格子（放塔后调用，防叠塔）
-    bool isOccupied(int x, int y) const;                      //这格被占了没（撤销要查）
-    bool release(int x, int y);                               //释放一个格子（撤销放塔用，occupy 的反向）
 
-    int getWidth() const { return width; }          //Map.cpp中width调用🚑
-    int getHeight() const { return height; }        //Map.cpp中height调用🚑
-    int getTileSize() const { return tileSize; }    //Map.cpp中tileSize调用🚑
+    bool loadFromJson(const std::string& filepath);
+    void render(SDL_Renderer* renderer, float originX = 0.f, float originY = 0.f) const;
+
+    const std::vector<SDL_FPoint>& getPath() const { return pathPoints; }
+    SDL_FPoint getSpawnPoint() const { return pathPoints.empty() ? SDL_FPoint{0, 0} : pathPoints.front(); }
+    SDL_FPoint getBasePoint() const { return pathPoints.empty() ? SDL_FPoint{0, 0} : pathPoints.back(); }
+
+    bool isBuildable(int x, int y) const;
+    bool isOccupied(int x, int y) const;
+    bool occupy(int x, int y);
+    bool release(int x, int y);
+
+    bool isInside(int x, int y) const { return x >= 0 && y >= 0 && x < width && y < height; }
+    TileType getTileType(int x, int y) const {
+        return isInside(x, y) ? at(x, y).type : TileType::EMPTY;
+    }
+
+    int getWidth() const { return width; }
+    int getHeight() const { return height; }
+    int getTileSize() const { return tileSize; }
 
 private:
-    int width = 0, height = 0, tileSize = 48;
-    std::vector<Tile> tiles;              //Map.h中实现填入😋
-    std::vector<SDL_FPoint> pathPoints;                //Map.h中实现填入😋
+    int width = 0, height = 0, tileSize = 60;
+    std::vector<Tile> tiles;
+    std::vector<SDL_FPoint> pathPoints;
 
-    Tile& at(int x, int y) { return tiles[y * width + x]; }
-    const Tile& at(int x, int y) const { return tiles[y * width + x]; }
+    Tile& at(int x, int y) { return tiles[(size_t)y * width + x]; }
+    const Tile& at(int x, int y) const { return tiles[(size_t)y * width + x]; }
 };

@@ -1,41 +1,146 @@
 #pragma once
-#include "../../engine/Scene.h"         // 场景基类：一屏画面（钩子契约在这儿）
-#include "../gameplay/World/World.h"    // 游戏世界：地图+玩家+玩法调度（gameplay 层）
-#include "../../engine/UI/Button.h"     // Button 通用控件，住 engine 层
-#include "../gameplay/Command/Command.h"   // 撤销栈元素：命令基类（放塔具体命令 .cpp 里再 include）
-#include "../gameplay/Tower/Tower.h" //调用塔，用来塔升级等一系列操作
-#include <memory>   // unique_ptr（撤销栈装命令）
+#include "../../engine/Scene.h"
+#include "../../engine/UI/Button.h"
+#include "../../engine/fx/ParticleSystem.h"
+#include "../gameplay/World/World.h"
+#include "../gameplay/Command/Command.h"
+
+#include <array>
+#include <memory>
+#include <string>
 #include <vector>
 
+// 飘字（+12 金币 / -3 基地）
+struct FloatingText {
+    std::string text;
+    SDL_FPoint pos{0, 0};     // 世界坐标（地图左上为 0,0）
+    float life = 1.f;
+    float maxLife = 1.f;
+    float vy = -34.f;
+    SDL_Color color{255, 255, 255, 255};
+};
 
-// GameScene = 游戏场景：一屏塔防画面（继承 Scene）
-// 玩法逻辑在 World（gameplay 层），窗口/主循环在引擎 GameApp 层 —— 三层界限清晰
+// ============================================================
+//  GameScene —— 一屏完整的塔防对局
+//  职责：输入、界面布局、把 World 的事件翻译成粒子/音效/飘字。
+//  玩法数值/规则一律在 World/Player/Wave 里，这里不写"怪怎么走"。
+//  绘制实现拆到 GameSceneRender.cpp，避免这个类变成 1500 行巨型文件。
+// ============================================================
 class GameScene : public Scene {
-private:
-    World         world;      // 游戏世界：地图+玩家+每帧玩法调度
-
-    bool          placingTower  = false;   //放置模式标志
-    bool          showTowerMenu = false;   //塔选择菜单是否展开
-
-    Button        placeArrowTowerBtn;   // 放箭塔按钮
-    Button        placeCannonTowerBtn;  // 炮塔
-    Button        placeMagicTowerBtn;  //法塔
-    Button        placeIceTowerBtn;  // 冰塔
-    Button        placeTarTowerBtn;  // 焦油塔
-    Button        placeGoldTowerBtn;  // 金币塔
-    Button        surchPlaceTowerBtn;   //检索放塔按钮
-    Button        spawnMonsterBtn;  // 放怪按钮
-    Button        undoBtn;       // 撤销按钮（撤回上一步放塔）
-    Button        upgradeBtn;    //升级按钮，点塔出来升级，后边再整分支升级，前人的游戏设计思路还是太权威了
-    Tower*        selectedTower = nullptr;
-    
-    std::vector<std::unique_ptr<Command>> history;   // 操作历史（撤销栈）：每次放塔压一条命令
-    void undo();   // 撤回上一步：退钱+删塔+清格（让撤销栈顶命令还账，弹掉它）
-
-    
 public:
-    GameScene();   // 构造：准备自己这一屏（载地图、摆按钮）—— 窗口归引擎管
-    void processEvents(const SDL_Event& e) override;   // 处理"一个"事件（引擎 poll 好喂进来）
-    void update(float dt) override;                    // 转发玩法给 world
-    void render(SDL_Renderer* renderer) override;      // 画塔/怪/子弹/按钮/血条
+    GameScene();
+    ~GameScene() override = default;
+
+    void processEvents(const SDL_Event& e) override;
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) override;
+
+private:
+    // ---------- 玩法 ----------
+    World world;
+    ParticleSystem particles;
+    std::vector<std::unique_ptr<Command>> history;
+
+    TowerType selectedType = TowerType::Arrow;
+    int selectedIndex = -1;
+    bool placing = false;
+    bool paused = false;
+    int gameSpeed = 1;
+    int speedLevels[3] = {1, 2, 3};
+
+    bool resultRequested = false;
+    bool pendingVictory = false;
+    float resultDelay = 0.f;
+
+    // ---------- 输入 ----------
+    SDL_FPoint mouse{0.f, 0.f};
+    int hoverCol = -1;
+    int hoverRow = -1;
+    bool mouseInMap = false;
+
+    // ---------- 布局常量 ----------
+    static constexpr float kMapX = 20.f;
+    static constexpr float kMapY = 76.f;
+    static constexpr float kTopH = 64.f;
+    static constexpr float kPanelX = 640.f;
+    static constexpr float kPanelY = 76.f;
+    static constexpr float kPanelW = 340.f;
+    static constexpr float kPanelH = 480.f;
+    static constexpr float kInspectY = 568.f;
+    static constexpr float kInspectH = 116.f;
+
+    // ---------- UI ----------
+    Button pauseBtn;
+    Button speedBtn;
+    Button nextWaveBtn;
+    Button upgradeBtn;
+    Button sellBtn;
+    Button targetBtn;
+    Button resumeBtn;
+    Button restartBtn;
+    Button menuBtn;
+
+    struct ShopCard {
+        TowerType type;
+        SDL_FRect rect;
+    };
+    std::array<ShopCard, 6> cards{};
+    int hoveredCard = -1;
+
+    // ---------- 特效/提示 ----------
+    std::vector<FloatingText> floaters;
+    float playTime = 0.f;
+    float shakeTime = 0.f;
+    float shakeMag = 0.f;
+    float baseFlash = 0.f;
+    float bannerTime = 0.f;
+    float bannerMax = 1.f;
+    std::string bannerTitle;
+    std::string bannerSub;
+    SDL_Color bannerColor{255, 255, 255, 255};
+    float toastTime = 0.f;
+    std::string toastText;
+    SDL_Color toastColor{255, 210, 110, 255};
+
+    // ---------- 事件/状态辅助 ----------
+    void buildUi();
+    void handleKey(const SDL_Event& e);
+    void updateHover();
+    void updateUiLabels();
+    void tryPlaceTower(int col, int row);
+    void selectTowerAt(float x, float y);
+    void upgradeSelected();
+    void sellSelected();
+    void cycleTarget();
+    void undo();
+    void togglePause();
+    void cycleSpeed();
+    void callNextWave();
+    void finishGame(bool victory);
+    void applyWorldEvents(std::vector<WorldEvent> events);
+
+    void addFloater(const std::string& text, float x, float y, SDL_Color color);
+    void showToast(const std::string& text, SDL_Color color = {255, 210, 110, 255});
+    void showBanner(const std::string& title, const std::string& sub, SDL_Color color);
+    void addShake(float magnitude, float time, bool force = false);
+
+    Tower* selectedTower();
+    int towerIndexAt(float x, float y) const;
+    SDL_FPoint tileCenter(int col, int row) const;
+    bool canPlaceAt(int col, int row) const;
+
+    // ---------- 绘制（GameSceneRender.cpp） ----------
+    void drawWorldLayer(SDL_Renderer* r, float sx, float sy);
+    void drawMapDecor(SDL_Renderer* r, float ox, float oy);
+    void drawTower(SDL_Renderer* r, const Tower& t, float ox, float oy, bool selected);
+    void drawMonster(SDL_Renderer* r, const Monster& m, float ox, float oy);
+    void drawBullet(SDL_Renderer* r, const Bullet& b, float ox, float oy);
+    void drawPlacementGhost(SDL_Renderer* r, float ox, float oy);
+    void drawTopBar(SDL_Renderer* r);
+    void drawSidePanel(SDL_Renderer* r);
+    void drawInspector(SDL_Renderer* r);
+    void drawShopCard(SDL_Renderer* r, int index);
+    void drawBannerAndToast(SDL_Renderer* r);
+    void drawPauseOverlay(SDL_Renderer* r);
+    void drawFloaters(SDL_Renderer* r, float ox, float oy);
 };
